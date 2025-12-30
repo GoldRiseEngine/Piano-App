@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Piano Chord Master</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useRef, useEffect } = React;
+
+function PianoChordMaster() {
+  const [selectedChord, setSelectedChord] = useState('');
+  const [chordInput, setChordInput] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [isListening, setIsListening] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
+  
+  const audioContextRef = useRef(null);
+  const analyserRef = useRef(null);
+  const streamRef = useRef(null);
+  const rafRef = useRef(null);
+
+  // COMPLETE chord database - ALL 136 chords (17 roots × 8 types)
+  const chordDatabase = {
+    'C': { notes: ['C', 'E', 'G'], fingers: [1, 3, 5], type: 'major', display: 'C Major', root: 'C' },
+    'Cm': { notes: ['C', 'Eb', 'G'], fingers: [1, 3, 5], type: 'minor', display: 'C Minor', root: 'C' },
+    'Csus4': { notes: ['C', 'F', 'G'], fingers: [1, 4, 5], type: 'sus4', display: 'C sus4', root: 'C' },
+    'Csus2': { notes: ['C', 'D', 'G'], fingers: [1, 2, 5], type: 'sus2', display: 'C sus2', root: 'C' },
+    'C7': { notes: ['C', 'E', 'G', 'Bb'], fingers: [1, 2, 3, 5], type: '7', display: 'C7', root: 'C' },
+    'Cmaj7': { notes: ['C', 'E', 'G', 'B'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Cmaj7', root: 'C' },
+    'Cm7': { notes: ['C', 'Eb', 'G', 'Bb'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Cm7', root: 'C' },
+    'Cadd9': { notes: ['C', 'D', 'E', 'G'], fingers: [1, 2, 3, 5], type: 'add9', display: 'C add9', root: 'C' },
+    'C#': { notes: ['C#', 'F', 'G#'], fingers: [1, 3, 5], type: 'major', display: 'C# Major', root: 'C#' },
+    'C#m': { notes: ['C#', 'E', 'G#'], fingers: [1, 3, 5], type: 'minor', display: 'C# Minor', root: 'C#' },
+    'C#sus4': { notes: ['C#', 'F#', 'G#'], fingers: [1, 4, 5], type: 'sus4', display: 'C# sus4', root: 'C#' },
+    'C#sus2': { notes: ['C#', 'D#', 'G#'], fingers: [1, 2, 5], type: 'sus2', display: 'C# sus2', root: 'C#' },
+    'C#7': { notes: ['C#', 'F', 'G#', 'B'], fingers: [1, 2, 3, 5], type: '7', display: 'C#7', root: 'C#' },
+    'C#maj7': { notes: ['C#', 'F', 'G#', 'C'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'C#maj7', root: 'C#' },
+    'C#m7': { notes: ['C#', 'E', 'G#', 'B'], fingers: [1, 2, 3, 5], type: 'min7', display: 'C#m7', root: 'C#' },
+    'C#add9': { notes: ['C#', 'D#', 'F', 'G#'], fingers: [1, 2, 3, 5], type: 'add9', display: 'C# add9', root: 'C#' },
+    'Db': { notes: ['Db', 'F', 'Ab'], fingers: [1, 3, 5], type: 'major', display: 'Db Major', root: 'Db' },
+    'Dbm': { notes: ['Db', 'E', 'Ab'], fingers: [1, 3, 5], type: 'minor', display: 'Db Minor', root: 'Db' },
+    'Dbsus4': { notes: ['Db', 'Gb', 'Ab'], fingers: [1, 4, 5], type: 'sus4', display: 'Db sus4', root: 'Db' },
+    'Dbsus2': { notes: ['Db', 'Eb', 'Ab'], fingers: [1, 2, 5], type: 'sus2', display: 'Db sus2', root: 'Db' },
+    'Db7': { notes: ['Db', 'F', 'Ab', 'B'], fingers: [1, 2, 3, 5], type: '7', display: 'Db7', root: 'Db' },
+    'Dbmaj7': { notes: ['Db', 'F', 'Ab', 'C'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Dbmaj7', root: 'Db' },
+    'Dbm7': { notes: ['Db', 'E', 'Ab', 'B'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Dbm7', root: 'Db' },
+    'Dbadd9': { notes: ['Db', 'Eb', 'F', 'Ab'], fingers: [1, 2, 3, 5], type: 'add9', display: 'Db add9', root: 'Db' },
+    'D': { notes: ['D', 'F#', 'A'], fingers: [1, 3, 5], type: 'major', display: 'D Major', root: 'D' },
+    'Dm': { notes: ['D', 'F', 'A'], fingers: [1, 3, 5], type: 'minor', display: 'D Minor', root: 'D' },
+    'Dsus4': { notes: ['D', 'G', 'A'], fingers: [1, 4, 5], type: 'sus4', display: 'D sus4', root: 'D' },
+    'Dsus2': { notes: ['D', 'E', 'A'], fingers: [1, 2, 5], type: 'sus2', display: 'D sus2', root: 'D' },
+    'D7': { notes: ['D', 'F#', 'A', 'C'], fingers: [1, 2, 3, 5], type: '7', display: 'D7', root: 'D' },
+    'Dmaj7': { notes: ['D', 'F#', 'A', 'C#'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Dmaj7', root: 'D' },
+    'Dm7': { notes: ['D', 'F', 'A', 'C'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Dm7', root: 'D' },
+    'Dadd9': { notes: ['D', 'E', 'F#', 'A'], fingers: [1, 2, 3, 5], type: 'add9', display: 'D add9', root: 'D' },
+    'D#': { notes: ['D#', 'G', 'A#'], fingers: [1, 3, 5], type: 'major', display: 'D# Major', root: 'D#' },
+    'D#m': { notes: ['D#', 'F#', 'A#'], fingers: [1, 3, 5], type: 'minor', display: 'D# Minor', root: 'D#' },
+    'D#sus4': { notes: ['D#', 'G#', 'A#'], fingers: [1, 4, 5], type: 'sus4', display: 'D# sus4', root: 'D#' },
+    'D#sus2': { notes: ['D#', 'F', 'A#'], fingers: [1, 2, 5], type: 'sus2', display: 'D# sus2', root: 'D#' },
+    'D#7': { notes: ['D#', 'G', 'A#', 'C#'], fingers: [1, 2, 3, 5], type: '7', display: 'D#7', root: 'D#' },
+    'D#maj7': { notes: ['D#', 'G', 'A#', 'D'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'D#maj7', root: 'D#' },
+    'D#m7': { notes: ['D#', 'F#', 'A#', 'C#'], fingers: [1, 2, 3, 5], type: 'min7', display: 'D#m7', root: 'D#' },
+    'D#add9': { notes: ['D#', 'F', 'G', 'A#'], fingers: [1, 2, 3, 5], type: 'add9', display: 'D# add9', root: 'D#' },
+    'Eb': { notes: ['Eb', 'G', 'Bb'], fingers: [1, 3, 5], type: 'major', display: 'Eb Major', root: 'Eb' },
+    'Ebm': { notes: ['Eb', 'Gb', 'Bb'], fingers: [1, 3, 5], type: 'minor', display: 'Eb Minor', root: 'Eb' },
+    'Ebsus4': { notes: ['Eb', 'Ab', 'Bb'], fingers: [1, 4, 5], type: 'sus4', display: 'Eb sus4', root: 'Eb' },
+    'Ebsus2': { notes: ['Eb', 'F', 'Bb'], fingers: [1, 2, 5], type: 'sus2', display: 'Eb sus2', root: 'Eb' },
+    'Eb7': { notes: ['Eb', 'G', 'Bb', 'Db'], fingers: [1, 2, 3, 5], type: '7', display: 'Eb7', root: 'Eb' },
+    'Ebmaj7': { notes: ['Eb', 'G', 'Bb', 'D'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Ebmaj7', root: 'Eb' },
+    'Ebm7': { notes: ['Eb', 'Gb', 'Bb', 'Db'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Ebm7', root: 'Eb' },
+    'Ebadd9': { notes: ['Eb', 'F', 'G', 'Bb'], fingers: [1, 2, 3, 5], type: 'add9', display: 'Eb add9', root: 'Eb' },
+    'E': { notes: ['E', 'G#', 'B'], fingers: [1, 3, 5], type: 'major', display: 'E Major', root: 'E' },
+    'Em': { notes: ['E', 'G', 'B'], fingers: [1, 3, 5], type: 'minor', display: 'E Minor', root: 'E' },
+    'Esus4': { notes: ['E', 'A', 'B'], fingers: [1, 4, 5], type: 'sus4', display: 'E sus4', root: 'E' },
+    'Esus2': { notes: ['E', 'F#', 'B'], fingers: [1, 2, 5], type: 'sus2', display: 'E sus2', root: 'E' },
+    'E7': { notes: ['E', 'G#', 'B', 'D'], fingers: [1, 2, 3, 5], type: '7', display: 'E7', root: 'E' },
+    'Emaj7': { notes: ['E', 'G#', 'B', 'D#'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Emaj7', root: 'E' },
+    'Em7': { notes: ['E', 'G', 'B', 'D'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Em7', root: 'E' },
+    'Eadd9': { notes: ['E', 'F#', 'G#', 'B'], fingers: [1, 2, 3, 5], type: 'add9', display: 'E add9', root: 'E' },
+    'F': { notes: ['F', 'A', 'C'], fingers: [1, 3, 5], type: 'major', display: 'F Major', root: 'F' },
+    'Fm': { notes: ['F', 'Ab', 'C'], fingers: [1, 3, 5], type: 'minor', display: 'F Minor', root: 'F' },
+    'Fsus4': { notes: ['F', 'Bb', 'C'], fingers: [1, 4, 5], type: 'sus4', display: 'F sus4', root: 'F' },
+    'Fsus2': { notes: ['F', 'G', 'C'], fingers: [1, 2, 5], type: 'sus2', display: 'F sus2', root: 'F' },
+    'F7': { notes: ['F', 'A', 'C', 'Eb'], fingers: [1, 2, 3, 5], type: '7', display: 'F7', root: 'F' },
+    'Fmaj7': { notes: ['F', 'A', 'C', 'E'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Fmaj7', root: 'F' },
+    'Fm7': { notes: ['F', 'Ab', 'C', 'Eb'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Fm7', root: 'F' },
+    'Fadd9': { notes: ['F', 'G', 'A', 'C'], fingers: [1, 2, 3, 5], type: 'add9', display: 'F add9', root: 'F' },
+    'F#': { notes: ['F#', 'A#', 'C#'], fingers: [1, 3, 5], type: 'major', display: 'F# Major', root: 'F#' },
+    'F#m': { notes: ['F#', 'A', 'C#'], fingers: [1, 3, 5], type: 'minor', display: 'F# Minor', root: 'F#' },
+    'F#sus4': { notes: ['F#', 'B', 'C#'], fingers: [1, 4, 5], type: 'sus4', display: 'F# sus4', root: 'F#' },
+    'F#sus2': { notes: ['F#', 'G#', 'C#'], fingers: [1, 2, 5], type: 'sus2', display: 'F# sus2', root: 'F#' },
+    'F#7': { notes: ['F#', 'A#', 'C#', 'E'], fingers: [1, 2, 3, 5], type: '7', display: 'F#7', root: 'F#' },
+    'F#maj7': { notes: ['F#', 'A#', 'C#', 'F'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'F#maj7', root: 'F#' },
+    'F#m7': { notes: ['F#', 'A', 'C#', 'E'], fingers: [1, 2, 3, 5], type: 'min7', display: 'F#m7', root: 'F#' },
+    'F#add9': { notes: ['F#', 'G#', 'A#', 'C#'], fingers: [1, 2, 3, 5], type: 'add9', display: 'F# add9', root: 'F#' },
+    'Gb': { notes: ['Gb', 'Bb', 'Db'], fingers: [1, 3, 5], type: 'major', display: 'Gb Major', root: 'Gb' },
+    'Gbm': { notes: ['Gb', 'A', 'Db'], fingers: [1, 3, 5], type: 'minor', display: 'Gb Minor', root: 'Gb' },
+    'Gbsus4': { notes: ['Gb', 'B', 'Db'], fingers: [1, 4, 5], type: 'sus4', display: 'Gb sus4', root: 'Gb' },
+    'Gbsus2': { notes: ['Gb', 'Ab', 'Db'], fingers: [1, 2, 5], type: 'sus2', display: 'Gb sus2', root: 'Gb' },
+    'Gb7': { notes: ['Gb', 'Bb', 'Db', 'E'], fingers: [1, 2, 3, 5], type: '7', display: 'Gb7', root: 'Gb' },
+    'Gbmaj7': { notes: ['Gb', 'Bb', 'Db', 'F'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Gbmaj7', root: 'Gb' },
+    'Gbm7': { notes: ['Gb', 'A', 'Db', 'E'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Gbm7', root: 'Gb' },
+    'Gbadd9': { notes: ['Gb', 'Ab', 'Bb', 'Db'], fingers: [1, 2, 3, 5], type: 'add9', display: 'Gb add9', root: 'Gb' },
+    'G': { notes: ['G', 'B', 'D'], fingers: [1, 3, 5], type: 'major', display: 'G Major', root: 'G' },
+    'Gm': { notes: ['G', 'Bb', 'D'], fingers: [1, 3, 5], type: 'minor', display: 'G Minor', root: 'G' },
+    'Gsus4': { notes: ['G', 'C', 'D'], fingers: [1, 4, 5], type: 'sus4', display: 'G sus4', root: 'G' },
+    'Gsus2': { notes: ['G', 'A', 'D'], fingers: [1, 2, 5], type: 'sus2', display: 'G sus2', root: 'G' },
+    'G7': { notes: ['G', 'B', 'D', 'F'], fingers: [1, 2, 3, 5], type: '7', display: 'G7', root: 'G' },
+    'Gmaj7': { notes: ['G', 'B', 'D', 'F#'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Gmaj7', root: 'G' },
+    'Gm7': { notes: ['G', 'Bb', 'D', 'F'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Gm7', root: 'G' },
+    'Gadd9': { notes: ['G', 'A', 'B', 'D'], fingers: [1, 2, 3, 5], type: 'add9', display: 'G add9', root: 'G' },
+    'G#': { notes: ['G#', 'C', 'D#'], fingers: [1, 3, 5], type: 'major', display: 'G# Major', root: 'G#' },
+    'G#m': { notes: ['G#', 'B', 'D#'], fingers: [1, 3, 5], type: 'minor', display: 'G# Minor', root: 'G#' },
+    'G#sus4': { notes: ['G#', 'C#', 'D#'], fingers: [1, 4, 5], type: 'sus4', display: 'G# sus4', root: 'G#' },
+    'G#sus2': { notes: ['G#', 'A#', 'D#'], fingers: [1, 2, 5], type: 'sus2', display: 'G# sus2', root: 'G#' },
+    'G#7': { notes: ['G#', 'C', 'D#', 'F#'], fingers: [1, 2, 3, 5], type: '7', display: 'G#7', root: 'G#' },
+    'G#maj7': { notes: ['G#', 'C', 'D#', 'G'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'G#maj7', root: 'G#' },
+    'G#m7': { notes: ['G#', 'B', 'D#', 'F#'], fingers: [1, 2, 3, 5], type: 'min7', display: 'G#m7', root: 'G#' },
+    'G#add9': { notes: ['G#', 'A#', 'C', 'D#'], fingers: [1, 2, 3, 5], type: 'add9', display: 'G# add9', root: 'G#' },
+    'Ab': { notes: ['Ab', 'C', 'Eb'], fingers: [1, 3, 5], type: 'major', display: 'Ab Major', root: 'Ab' },
+    'Abm': { notes: ['Ab', 'B', 'Eb'], fingers: [1, 3, 5], type: 'minor', display: 'Ab Minor', root: 'Ab' },
+    'Absus4': { notes: ['Ab', 'Db', 'Eb'], fingers: [1, 4, 5], type: 'sus4', display: 'Ab sus4', root: 'Ab' },
+    'Absus2': { notes: ['Ab', 'Bb', 'Eb'], fingers: [1, 2, 5], type: 'sus2', display: 'Ab sus2', root: 'Ab' },
+    'Ab7': { notes: ['Ab', 'C', 'Eb', 'Gb'], fingers: [1, 2, 3, 5], type: '7', display: 'Ab7', root: 'Ab' },
+    'Abmaj7': { notes: ['Ab', 'C', 'Eb', 'G'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Abmaj7', root: 'Ab' },
+    'Abm7': { notes: ['Ab', 'B', 'Eb', 'Gb'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Abm7', root: 'Ab' },
+    'Abadd9': { notes: ['Ab', 'Bb', 'C', 'Eb'], fingers: [1, 2, 3, 5], type: 'add9', display: 'Ab add9', root: 'Ab' },
+    'A': { notes: ['A', 'C#', 'E'], fingers: [1, 3, 5], type: 'major', display: 'A Major', root: 'A' },
+    'Am': { notes: ['A', 'C', 'E'], fingers: [1, 3, 5], type: 'minor', display: 'A Minor', root: 'A' },
+    'Asus4': { notes: ['A', 'D', 'E'], fingers: [1, 4, 5], type: 'sus4', display: 'A sus4', root: 'A' },
+    'Asus2': { notes: ['A', 'B', 'E'], fingers: [1, 2, 5], type: 'sus2', display: 'A sus2', root: 'A' },
+    'A7': { notes: ['A', 'C#', 'E', 'G'], fingers: [1, 2, 3, 5], type: '7', display: 'A7', root: 'A' },
+    'Amaj7': { notes: ['A', 'C#', 'E', 'G#'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Amaj7', root: 'A' },
+    'Am7': { notes: ['A', 'C', 'E', 'G'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Am7', root: 'A' },
+    'Aadd9': { notes: ['A', 'B', 'C#', 'E'], fingers: [1, 2, 3, 5], type: 'add9', display: 'A add9', root: 'A' },
+    'A#': { notes: ['A#', 'D', 'F'], fingers: [1, 3, 5], type: 'major', display: 'A# Major', root: 'A#' },
+    'A#m': { notes: ['A#', 'C#', 'F'], fingers: [1, 3, 5], type: 'minor', display: 'A# Minor', root: 'A#' },
+    'A#sus4': { notes: ['A#', 'D#', 'F'], fingers: [1, 4, 5], type: 'sus4', display: 'A# sus4', root: 'A#' },
+    'A#sus2': { notes: ['A#', 'C', 'F'], fingers: [1, 2, 5], type: 'sus2', display: 'A# sus2', root: 'A#' },
+    'A#7': { notes: ['A#', 'D', 'F', 'G#'], fingers: [1, 2, 3, 5], type: '7', display: 'A#7', root: 'A#' },
+    'A#maj7': { notes: ['A#', 'D', 'F', 'A'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'A#maj7', root: 'A#' },
+    'A#m7': { notes: ['A#', 'C#', 'F', 'G#'], fingers: [1, 2, 3, 5], type: 'min7', display: 'A#m7', root: 'A#' },
+    'A#add9': { notes: ['A#', 'C', 'D', 'F'], fingers: [1, 2, 3, 5], type: 'add9', display: 'A# add9', root: 'A#' },
+    'Bb': { notes: ['Bb', 'D', 'F'], fingers: [1, 3, 5], type: 'major', display: 'Bb Major', root: 'Bb' },
+    'Bbm': { notes: ['Bb', 'Db', 'F'], fingers: [1, 3, 5], type: 'minor', display: 'Bb Minor', root: 'Bb' },
+    'Bbsus4': { notes: ['Bb', 'Eb', 'F'], fingers: [1, 4, 5], type: 'sus4', display: 'Bb sus4', root: 'Bb' },
+    'Bbsus2': { notes: ['Bb', 'C', 'F'], fingers: [1, 2, 5], type: 'sus2', display: 'Bb sus2', root: 'Bb' },
+    'Bb7': { notes: ['Bb', 'D', 'F', 'Ab'], fingers: [1, 2, 3, 5], type: '7', display: 'Bb7', root: 'Bb' },
+    'Bbmaj7': { notes: ['Bb', 'D', 'F', 'A'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Bbmaj7', root: 'Bb' },
+    'Bbm7': { notes: ['Bb', 'Db', 'F', 'Ab'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Bbm7', root: 'Bb' },
+    'Bbadd9': { notes: ['Bb', 'C', 'D', 'F'], fingers: [1, 2, 3, 5], type: 'add9', display: 'Bb add9', root: 'Bb' },
+    'B': { notes: ['B', 'D#', 'F#'], fingers: [1, 3, 5], type: 'major', display: 'B Major', root: 'B' },
+    'Bm': { notes: ['B', 'D', 'F#'], fingers: [1, 3, 5], type: 'minor', display: 'B Minor', root: 'B' },
+    'Bsus4': { notes: ['B', 'E', 'F#'], fingers: [1, 4, 5], type: 'sus4', display: 'B sus4', root: 'B' },
+    'Bsus2': { notes: ['B', 'C#', 'F#'], fingers: [1, 2, 5], type: 'sus2', display: 'B sus2', root: 'B' },
+    'B7': { notes: ['B', 'D#', 'F#', 'A'], fingers: [1, 2, 3, 5], type: '7', display: 'B7', root: 'B' },
+    'Bmaj7': { notes: ['B', 'D#', 'F#', 'A#'], fingers: [1, 2, 3, 5], type: 'maj7', display: 'Bmaj7', root: 'B' },
+    'Bm7': { notes: ['B', 'D', 'F#', 'A'], fingers: [1, 2, 3, 5], type: 'min7', display: 'Bm7', root: 'B' },
+    'Badd9': { notes: ['B', 'C#', 'D#', 'F#'], fingers: [1, 2, 3, 5], type: 'add9', display: 'B add9', root: 'B' },
+  };
+
+  const chordCategories = [
+    { id: 'all', label: 'All' },
+    { id: 'major', label: 'Major' },
+    { id: 'minor', label: 'Minor' },
+    { id: 'sus4', label: 'Sus4' },
+    { id: 'sus2', label: 'Sus2' },
+    { id: 'add9', label: 'Add9' },
+    { id: '7', label: '7th' },
+    { id: 'maj7', label: 'Maj7' },
+    { id: 'min7', label: 'm7' }
+  ];
+
+  const getFilteredChords = () => {
+    const chords = Object.entries(chordDatabase);
+    if (selectedCategory === 'all') return chords;
+    return chords.filter(([_, data]) => data.type === selectedCategory);
+  };
+
+  const getDropdownChords = () => {
+    const chromaticOrder = ['A', 'Bb', 'B', 'C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab'];
+    const basicChords = [];
+    
+    chromaticOrder.forEach(root => {
+      const majorKey = Object.keys(chordDatabase).find(key => 
+        chordDatabase[key].root === root && chordDatabase[key].type === 'major'
+      );
+      if (majorKey) basicChords.push([majorKey, chordDatabase[majorKey]]);
+      
+      const minorKey = Object.keys(chordDatabase).find(key => 
+        chordDatabase[key].root === root && chordDatabase[key].type === 'minor'
+      );
+      if (minorKey) basicChords.push([minorKey, chordDatabase[minorKey]]);
+    });
+    
+    return basicChords;
+  };
+
+  const handleChordSelect = (chordKey) => {
+    setSelectedChord(chordKey);
+    if (chordDatabase[chordKey]) {
+      setChordInput(chordKey);
+      const category = chordDatabase[chordKey].type;
+      if (category !== selectedCategory && selectedCategory !== 'all') {
+        setSelectedCategory(category);
+      }
+    }
+  };
+
+  const handleCategoryChange = (categoryId) => {
+    setSelectedCategory(categoryId);
+    
+    if (chordInput) {
+      const root = chordInput.replace(/[^A-G#b]/g, '');
+      
+      if (root && categoryId !== 'all') {
+        const filtered = Object.entries(chordDatabase).filter(([_, data]) => data.type === categoryId);
+        const matchedChord = filtered.find(([key, data]) => data.root === root);
+        
+        if (matchedChord) {
+          handleChordSelect(matchedChord[0]);
+        }
+      }
+    }
+  };
+
+  const handleInputChange = (e) => {
+    const value = e.target.value.trim();
+    setChordInput(value);
+    
+    if (!value) return;
+    
+    const upperValue = value.toUpperCase();
+    
+    if (selectedCategory !== 'all') {
+      const filtered = getFilteredChords();
+      const matchedChord = filtered.find(([key]) => {
+        const root = key.replace(/[^A-G#b]/g, '');
+        return root.toUpperCase() === upperValue || key.toUpperCase() === upperValue;
+      });
+      
+      if (matchedChord) {
+        handleChordSelect(matchedChord[0]);
+        return;
+      }
+    }
+    
+    const matchedChord = Object.keys(chordDatabase).find(
+      key => key.toUpperCase() === upperValue
+    );
+    
+    if (matchedChord) {
+      handleChordSelect(matchedChord);
+    }
+  };
+
+  // Piano keyboard rendering with dynamic centering
+  const renderPiano = () => {
+    if (!selectedChord || !chordDatabase[selectedChord]) return null;
+    
+    const chord = chordDatabase[selectedChord];
+    
+    const noteToMidi = { 
+      'C': 0, 'B#': 0, 'C#': 1, 'Db': 1, 'D': 2, 'D#': 3, 'Eb': 3, 
+      'E': 4, 'Fb': 4, 'F': 5, 'E#': 5, 'F#': 6, 'Gb': 6, 'G': 7, 
+      'G#': 8, 'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11, 'Cb': 11
+    };
+    
+    const rootNote = chord.notes[0];
+    const rootMidi = noteToMidi[rootNote];
+    
+    let minMidi = 999, maxMidi = -1;
+    chord.notes.forEach((note) => {
+      let noteMidi = noteToMidi[note];
+      let octave = 4;
+      if (noteMidi < rootMidi) octave = 5;
+      const absoluteMidi = octave * 12 + noteMidi;
+      minMidi = Math.min(minMidi, absoluteMidi);
+      maxMidi = Math.max(maxMidi, absoluteMidi);
+    });
+    
+    const chordCenter = Math.floor((minMidi + maxMidi) / 2);
+    const startMidi = Math.max(36, chordCenter - 12);
+    const endMidi = startMidi + 24;
+    
+    const allWhiteNotes = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+    const whiteKeys = [];
+    for (let midi = startMidi; midi <= endMidi; midi++) {
+      const note = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][midi % 12];
+      if (allWhiteNotes.includes(note)) {
+        const octave = Math.floor(midi / 12);
+        whiteKeys.push(`${note}${octave}`);
+      }
+    }
+    
+    const blackKeyPositions = [];
+    let whiteKeyIndex = 0;
+    for (let i = 0; i < whiteKeys.length - 1; i++) {
+      const note = whiteKeys[i].replace(/[0-9]/g, '');
+      const octave = whiteKeys[i].replace(/[^0-9]/g, '');
+      
+      if (note === 'C' || note === 'D') {
+        blackKeyPositions.push({ notes: [`${note}#${octave}`, `${String.fromCharCode(note.charCodeAt(0) + 1)}b${octave}`], pos: whiteKeyIndex });
+      } else if (note === 'F' || note === 'G' || note === 'A') {
+        blackKeyPositions.push({ notes: [`${note}#${octave}`, `${String.fromCharCode(note.charCodeAt(0) + 1)}b${octave}`], pos: whiteKeyIndex });
+      }
+      whiteKeyIndex++;
+    }
+    
+    const active = {};
+    chord.notes.forEach((note, i) => {
+      const noteMidi = noteToMidi[note];
+      let octave = 4;
+      if (noteMidi < rootMidi) octave = 5;
+      
+      const keyName = `${note}${octave}`;
+      active[keyName] = { finger: chord.fingers[i], noteName: note };
+      
+      if (note.includes('#')) {
+        const nextLetter = String.fromCharCode(note.charCodeAt(0) + 1);
+        const flatEquiv = nextLetter === 'H' ? 'Ab' : (nextLetter === 'F' ? 'Fb' : nextLetter + 'b');
+        if (['Db', 'Eb', 'Fb', 'Gb', 'Ab', 'Bb', 'Cb'].includes(flatEquiv)) {
+          active[`${flatEquiv}${octave}`] = { finger: chord.fingers[i], noteName: note };
+        }
+      } else if (note.includes('b')) {
+        const prevLetter = String.fromCharCode(note.charCodeAt(0) - 1);
+        const sharpEquiv = prevLetter === '@' ? 'G#' : (prevLetter === 'E' ? 'E#' : prevLetter + '#');
+        if (['C#', 'D#', 'E#', 'F#', 'G#', 'A#', 'B#'].includes(sharpEquiv)) {
+          active[`${sharpEquiv}${octave}`] = { finger: chord.fingers[i], noteName: note };
+        }
+      }
+    });
+    
+    return (
+      <div className="pt-16">
+        <div className="relative inline-flex bg-gradient-to-b from-slate-500 to-slate-600 p-4 rounded-2xl shadow-2xl border-2 border-slate-400">
+          <div className="flex gap-px">
+            {whiteKeys.map((key) => {
+              const info = active[key];
+              return (
+                <div key={key} className="relative">
+                  {info && (
+                    <div className="absolute -top-14 left-1/2 -translate-x-1/2 z-30">
+                      <div className="w-10 h-10 rounded-full bg-[#F79082] flex items-center justify-center font-bold text-lg text-white shadow-xl border-2 border-white">
+                        {info.finger}
+                      </div>
+                    </div>
+                  )}
+                  
+                  <div className={`w-9 h-44 rounded-b-lg border-2 transition-all ${
+                    info
+                      ? 'bg-white border-[#F79082] shadow-xl'
+                      : 'bg-gradient-to-b from-white to-gray-50 border-gray-300'
+                  }`}>
+                    {info && (
+                      <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-base font-bold text-slate-800 drop-shadow-sm">
+                        {info.noteName}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          
+          <div className="absolute top-4 left-4 flex pointer-events-none">
+            {blackKeyPositions.map(({ notes, pos }) => {
+              const info = notes.map(n => active[n]).find(i => i);
+              
+              return (
+                <div key={notes[0]} className="absolute w-5 h-28 z-20" style={{ left: `${pos * 37 + 26}px` }}>
+                  {info && (
+                    <div className="absolute -top-14 left-1/2 -translate-x-1/2 z-30">
+                      <div className="w-10 h-10 rounded-full bg-[#F79082] flex items-center justify-center font-bold text-lg text-white shadow-xl border-2 border-white">
+                        {info.finger}
+                      </div>
+                    </div>
+                  )}
+                  
+                  <div className={`w-full h-full rounded-b-lg border-2 transition-all ${
+                    info
+                      ? 'bg-gradient-to-b from-slate-800 to-slate-900 border-[#F79082] shadow-xl'
+                      : 'bg-gradient-to-b from-slate-700 to-slate-800 border-slate-600'
+                  }`}>
+                    {info && (
+                      <div className="absolute bottom-1 left-1/2 -translate-x-1/2 text-xs font-bold text-white drop-shadow-md">
+                        {info.noteName}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-[#A3DCE1] via-[#A5D4E3] to-[#ABCAD9] p-4 sm:p-8">
+      <div className="max-w-5xl mx-auto">
+        {/* Header */}
+        <div className="text-center mb-10">
+          <h1 className="text-5xl sm:text-6xl font-light tracking-tight text-slate-800 mb-2">
+            Piano Chord Master
+          </h1>
+          <p className="text-slate-700 text-sm font-light tracking-wide uppercase">Learn chords visually</p>
+        </div>
+
+        {/* Category Pills */}
+        <div className="flex flex-wrap gap-2 justify-center mb-8">
+          {chordCategories.map(cat => (
+            <button
+              key={cat.id}
+              onClick={() => handleCategoryChange(cat.id)}
+              className={`px-5 py-2.5 rounded-full font-medium text-sm transition-all ${
+                selectedCategory === cat.id
+                  ? 'bg-[#F3B75E] text-white shadow-lg scale-105'
+                  : 'bg-white/80 text-slate-700 hover:bg-[#F79082] hover:text-white border border-[#A5D4E3]/30'
+              }`}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Input Card */}
+        <div className="bg-white/95 backdrop-blur-sm rounded-3xl shadow-xl border-2 border-[#A5D4E3]/40 p-6 sm:p-8 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-3 tracking-widest uppercase">Type Chord</label>
+              <input
+                type="text"
+                value={chordInput}
+                onChange={handleInputChange}
+                placeholder="C, Dm, G7..."
+                className="w-full px-5 py-4 bg-[#A3DCE1]/10 border-2 border-[#A5D4E3]/40 rounded-2xl text-base font-medium text-slate-800 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#F3B75E] focus:border-[#F3B75E] transition-all"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-3 tracking-widest uppercase">Or Select</label>
+              <select
+                value={selectedChord}
+                onChange={(e) => handleChordSelect(e.target.value)}
+                className="w-full px-5 py-4 bg-[#A3DCE1]/10 border-2 border-[#A5D4E3]/40 rounded-2xl text-base font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#F3B75E] focus:border-[#F3B75E] transition-all appearance-none cursor-pointer"
+              >
+                <option value="">Select chord...</option>
+                {getDropdownChords().map(([key, data]) => (
+                  <option key={key} value={key}>{data.display}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Chord Display */}
+        {selectedChord && chordDatabase[selectedChord] && (
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl shadow-xl border-2 border-[#A5D4E3]/40 overflow-hidden">
+            {/* Header Info */}
+            <div className="bg-gradient-to-r from-[#A3DCE1]/30 to-[#ABCAD9]/30 p-6 border-b-2 border-[#A5D4E3]/30">
+              <h2 className="text-3xl font-light text-slate-800 mb-4">{chordDatabase[selectedChord].display}</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-white/90 backdrop-blur-sm rounded-2xl p-4 border-2 border-[#A3DCE1]/40">
+                  <p className="text-xs font-semibold text-slate-700 mb-1 tracking-widest uppercase">Left Hand</p>
+                  <p className="text-lg font-medium text-slate-800">{chordDatabase[selectedChord].root} Octaves</p>
+                  <p className="text-sm text-slate-700 mt-1">Pinky (5) + Thumb (1)</p>
+                </div>
+                <div className="bg-white/90 backdrop-blur-sm rounded-2xl p-4 border-2 border-[#A3DCE1]/40">
+                  <p className="text-xs font-semibold text-slate-700 mb-1 tracking-widest uppercase">Right Hand</p>
+                  <p className="text-lg font-medium text-slate-800">{chordDatabase[selectedChord].notes.join(' - ')}</p>
+                  <p className="text-sm text-slate-700 mt-1">Fingers: {chordDatabase[selectedChord].fingers.join(', ')}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Piano Keyboard */}
+            <div className="p-8 flex justify-center bg-gradient-to-b from-transparent to-[#ABCAD9]/10">
+              {renderPiano()}
+            </div>
+
+            {/* Bottom Tip */}
+            <div className="bg-[#F3B75E]/15 border-t-2 border-[#F3B75E]/30 px-6 py-4">
+              <p className="text-slate-800 text-sm font-medium">
+                <span className="font-bold">Left Hand:</span> Always plays {chordDatabase[selectedChord].root} octaves — thumb (1) one octave below the triad, pinky (5) one octave below the thumb. Same for inversions!
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<PianoChordMaster />);
+  </script>
+</body>
+</html>
